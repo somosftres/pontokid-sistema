@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sistema pontokid</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1220);--ink:light-dark(#12183a,#eef0ff);--sub:light-dark(#555c7d,#a9b0d3);--faixa:light-dark(#1d3fe0,#1a2f9c);--sol:#ffd02e;--linha:light-dark(#dfe3f5,#2a3052);--campo:light-dark(#f4f6ff,#191e36);--azul:light-dark(#1d3fe0,#8fa3ff);--ruim:light-dark(#c4261d,#ff8f86);--bom:light-dark(#0b7a45,#5fdc9d)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+header,main{padding-inline:max(4vw,16px)}
+header{background:var(--faixa);color:#fff;padding-block:20px 0}
+.topo{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;justify-content:space-between;max-width:1240px;margin:auto}
+h1{font-size:26px;line-height:1.05;margin:0;font-weight:800}
+h2{font-size:24px;line-height:1.15;margin:0 0 6px;font-weight:800}
+h3{font-size:17px;margin:0 0 10px}
+p{margin:0 0 12px;max-width:70ch}.sub{color:var(--sub);font-size:14px}
+a{color:var(--azul)}
+.filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+input,select,textarea,button{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--linha);background:var(--campo);color:var(--ink);padding:8px 12px;width:100%}
+header select,header input{border-color:transparent;width:auto;max-width:100%}
+button{width:auto;cursor:pointer;font-weight:600}
+button.forte{background:var(--sol);color:#12183a;border-color:var(--sol)}
+button.leve{background:none;color:var(--azul)}header button.leve{color:#fff}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--sol);outline-offset:2px}
+nav{display:flex;gap:4px;overflow-x:auto;max-width:1240px;margin:18px auto 0}
+nav a{flex:none;color:#fff;text-decoration:none;padding:11px 15px;border-radius:12px 12px 0 0;font-weight:600}
+nav a[aria-current]{background:var(--bg);color:var(--ink)}
+main{max-width:calc(1240px + 8vw);margin:auto;padding-block:28px 72px}
+section{margin-bottom:44px}
+.heroi{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px 48px;align-items:end}
+.grande{font-size:clamp(38px,6vw,64px);line-height:1;font-weight:800;margin:4px 0 10px;overflow-wrap:anywhere}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:18px 24px}
+.nums b{display:block;font-size:24px;line-height:1.15}.nums span{color:var(--sub);font-size:14px}
+.duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:36px 48px}
+.barra{display:grid;grid-template-columns:minmax(90px,1.1fr) minmax(0,2fr) auto;gap:12px;align-items:center;padding:6px 0;font-size:15px}
+.barra i{display:block;height:20px;border-radius:5px;background:var(--azul);min-width:2px}
+.barra.menos i{background:var(--linha)}.barra.fim{font-weight:800}.barra.fim i{background:var(--sol)}
+.dias{display:flex;align-items:end;gap:2px;height:190px;border-bottom:1px solid var(--linha)}
+.dias i{flex:1;background:var(--azul);border-radius:3px 3px 0 0;min-height:1px}.dias i:hover{background:var(--sol)}
+.eixo{display:flex;justify-content:space-between;color:var(--sub);font-size:13px;margin-top:4px}
+.meses{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;height:150px}
+.meses div{display:grid;align-content:end;height:100%;text-align:center;font-size:13px;color:var(--sub)}
+.meses i{display:block;background:var(--azul);border-radius:4px 4px 0 0;min-height:2px}.meses .bateu i{background:var(--sol)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:right;padding:10px 12px;border-bottom:1px solid var(--linha);white-space:nowrap}
+th{color:var(--sub);font-size:13px;font-weight:600}
+.name{text-align:left;white-space:normal;min-width:190px;max-width:380px}
+td input{min-width:84px;text-align:right}
+tr.total td{font-weight:800}tr.final td{font-weight:800;border-top:2px solid var(--ink)}
+.ruim{color:var(--ruim);font-weight:600}.bom{color:var(--bom);font-weight:600}
+.selo{display:inline-block;min-width:26px;text-align:center;border-radius:7px;padding:1px 7px;font-weight:800;background:var(--linha)}.selo.A{background:var(--sol);color:#12183a}
+.aviso{background:var(--campo);border-radius:12px;padding:14px 16px;margin:0 0 20px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end;margin-bottom:18px}
+.larga{grid-column:1/-1}
+.vazio{text-align:center;padding:48px 16px;background:var(--campo);border-radius:18px;margin-bottom:36px}.vazio p{margin-inline:auto}
+.porta{max-width:400px;margin:6vh auto;display:grid;gap:14px}
+#aviso{position:fixed;inset:auto 16px 16px;margin:auto;width:fit-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;z-index:9}#aviso:empty{display:none}
+details summary{cursor:pointer;padding:12px 0;font-weight:600}
+progress{width:100%;accent-color:var(--azul)}
+@media(max-width:700px){.heroi{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:9px 8px}.name{min-width:36vw}.meses div{font-size:11px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="topo"><h1>Sistema pontokid</h1><div class="filtros" id="filtros"></div></div>
+  <nav id="abas" aria-label="Seções"></nav>
+</header>
+<main id="tela"><p>Abrindo o sistema…</p></main>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="logica.js"></script>
+<script src="banco.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
