@@ -41,7 +41,37 @@
       { id: 'cliques', nome: 'Cliques', alias: ['cliques', 'clicks'] },
       { id: 'impressoes', nome: 'Impressões', alias: ['impressoes', 'impressions'] },
     ],
+    catalogo: [
+      { id: 'anuncio', nome: 'ID do anúncio', obrig: 1, alias: ['id do produto', 'et title product id', 'codigo do anuncio', 'product id'] },
+      { id: 'nome', nome: 'Nome do anúncio', obrig: 1, alias: ['nome do produto', 'titulo', 'product name'] },
+      { id: 'vid', nome: 'ID da variação', obrig: 1, alias: ['variante identificador', 'identificador da variacao', 'sku id', 'codigo da variacao'] },
+      { id: 'preco', nome: 'Preço de cadastro', obrig: 1, alias: ['preco', 'price'] },
+      { id: 'variacao', nome: 'Nome da variação', alias: ['nome', 'nome da variacao', 'variacao', 'variantes'] },
+      { id: 'sku', nome: 'SKU da variação', alias: ['sku', 'seller sku', 'sku do vendedor'] },
+    ],
+    estoque: [
+      { id: 'sku', nome: 'SKU da peça', obrig: 1, alias: ['sku', 'codigo sku', 'sku do produto', 'codigo'] },
+      { id: 'qtd', nome: 'Quantidade em estoque', obrig: 1, alias: ['estoque disponivel', 'disponivel', 'quantidade disponivel', 'estoque atual', 'estoque total', 'estoque', 'quantidade', 'saldo'] },
+      { id: 'nome', nome: 'Nome da peça', alias: ['nome do produto', 'titulo', 'produto', 'nome'] },
+      { id: 'variacao', nome: 'Variação ou tamanho', alias: ['variacao', 'variantes', 'especificacao', 'tamanho', 'atributos'] },
+    ],
+    repasses: [
+      { id: 'pedido', nome: 'Número do pedido', obrig: 1, alias: ['id do pedido', 'n do pedido', 'numero do pedido', 'order id'] },
+      { id: 'data', nome: 'Data do repasse', obrig: 1, alias: ['data de conclusao do pagamento', 'data de conclusao do repasse', 'data do repasse', 'data de liberacao', 'data de liberacao do dinheiro', 'data do pagamento', 'order settled time'] },
+      { id: 'valor', nome: 'Valor repassado', obrig: 1, alias: ['quantia total lancada r', 'quantia total lancada', 'valor total liberado r', 'valor total liberado', 'valor liberado', 'valor do repasse', 'renda do pedido', 'total settlement amount'] },
+    ],
+    extrato: [
+      { id: 'data', nome: 'Data', obrig: 1, alias: ['data', 'data lancamento', 'data do lancamento', 'data da transacao', 'data movimento', 'date'] },
+      { id: 'descricao', nome: 'Descrição', obrig: 1, alias: ['descricao', 'historico', 'lancamento', 'titulo', 'detalhes', 'transacao'] },
+      { id: 'valor', nome: 'Valor (negativo quando sai)', alias: ['valor', 'valor r', 'quantia', 'amount'] },
+      { id: 'credito', nome: 'Entrada', alias: ['credito', 'credito r', 'entrada', 'entradas', 'entradas r'] },
+      { id: 'debito', nome: 'Saída', alias: ['debito', 'debito r', 'saida', 'saidas', 'saidas r'] },
+    ],
   };
+  const TIPOS = { pedidos: 'Pedidos', ads: 'Ads', repasses: 'Repasses da loja', extrato: 'Extrato bancário', estoque: 'Estoque (UpSeller)', catalogo: 'Anúncios e preços' };
+  const TRANSFERENCIA = 'Transferência entre contas';
+  const CAT_ENTRADA = ['Repasse Shopee', 'Repasse Mercado Livre', 'Repasse TikTok Shop', 'Outras entradas'];
+  const CAT_SAIDA = [...CATEGORIAS, 'Fornecedores e peças', 'Ads', 'Impostos sobre vendas', 'Empréstimos', 'Retirada pessoal'];
 
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -93,9 +123,15 @@
     }
     return melhor;
   }
+  function camposFaltando(tipo, mapa) {
+    const f = CAMPOS[tipo].filter((c) => c.obrig && mapa[c.id] === undefined);
+    if (tipo === 'extrato' && ['valor', 'credito', 'debito'].every((c) => mapa[c] === undefined)) f.push(CAMPOS.extrato[2]);
+    return f;
+  }
+  // Fica com o tipo completo que reconhece mais colunas.
   function detectarTipo(linhas) {
-    const falta = (t) => CAMPOS[t].filter((c) => c.obrig && !(c.id in lerCabecalho(linhas, t).mapa)).length;
-    return falta('ads') === 0 && falta('pedidos') > 0 ? 'ads' : 'pedidos';
+    const l = Object.keys(CAMPOS).map((t) => { const h = lerCabecalho(linhas, t); return { t, p: h.pontos, ok: !camposFaltando(t, h.mapa).length }; }).filter((x) => x.ok).sort((a, b) => b.p - a.p);
+    return l.length ? l[0].t : 'pedidos';
   }
   // REG+LIN-08-02 = regata + linho, 8 pecas, tamanho 02. Sem SKU, tenta nome e variacao.
   function lerSku(sku, variacao, nome) {
@@ -157,7 +193,92 @@
       .filter((x) => x.nome && !/^total/i.test(x.nome) && (x.gasto || x.impressoes));
   }
 
+  // Cadastro de anuncios. O estoque anunciado nao e real e fica de fora.
+  function lerCatalogo(linhas, cab, mapa) {
+    const g = (l, c) => (mapa[c] === undefined ? '' : String(l[mapa[c]] ?? '').trim()), m = new Map();
+    for (const l of linhas.slice(cab + 1)) {
+      const id = g(l || [], 'anuncio'), vid = g(l || [], 'vid') || '0';
+      if (!/^\w*\d{5,}$/.test(id) || !g(l, 'nome')) continue;
+      const sku = g(l, 'sku').slice(0, 60), k = lerSku(sku, g(l, 'variacao'), g(l, 'nome'));
+      m.set(id + '|' + vid, { anuncio_id: id, variacao_id: vid, nome: g(l, 'nome').slice(0, 250), variacao: g(l, 'variacao').slice(0, 120), sku, produtos: k.p, pecas: k.n, tamanho: k.t, preco: num(l[mapa.preco]) });
+    }
+    return [...m.values()];
+  }
+  // Estoque por peca: soma cores do mesmo produto e tamanho. SKU de kit nao conta, porque nao e estoque.
+  function lerEstoque(linhas, cab, mapa) {
+    const g = (l, c) => (mapa[c] === undefined ? '' : String(l[mapa[c]] ?? '').trim()), m = {}, fora = [];
+    for (const l of linhas.slice(cab + 1)) {
+      const sku = g(l || [], 'sku'), nome = g(l || [], 'nome'), va = g(l || [], 'variacao');
+      if (!sku && !nome) continue;
+      const kit = lerSku(sku, '', ''), pr = sku.toUpperCase().split(/[^A-Z]+/).find((x) => PRODUTOS.some((p) => p.id === x)), pn = PRODUTOS.filter((x) => x.re.test(norm(nome)));
+      const p = pr || (pn.length === 1 ? pn[0].id : ''), tam = (x) => { const n = [...String(x).matchAll(/\d+/g)].map((y) => dois(+y[0])).filter((y) => TAMANHOS.includes(y)); return n[n.length - 1]; };
+      const t = tam(va) || tam(sku) || tam((norm(nome).match(/tam(?:anho)?\s*\d+/) || [''])[0]);
+      if (sku.includes('+') || kit.n > 1 || !p || !t) { fora.push(sku || nome); continue; }
+      const x = (m[p + t] ||= { produto: p, tamanho: t, qtd: 0 });
+      x.qtd += Math.round(num(l[mapa.qtd]));
+    }
+    return { itens: Object.values(m).map((x) => ({ ...x, qtd: Math.max(0, x.qtd) })), fora };
+  }
+  function lerRepasses(linhas, cab, mapa) {
+    const m = new Map(); let semData = 0;
+    for (const l of linhas.slice(cab + 1)) {
+      const pedido = String((l || [])[mapa.pedido] ?? '').trim(); if (!pedido || !/\d/.test(pedido)) continue;
+      const d = data(l[mapa.data]); if (!d) { semData++; continue; }
+      const x = m.get(pedido + d) || { pedido, data: d, valor: 0 }; x.valor = r2(x.valor + num(l[mapa.valor])); m.set(pedido + d, x);
+    }
+    const itens = [...m.values()], ds = itens.map((x) => x.data).sort();
+    return { itens, de: ds[0], ate: ds[ds.length - 1], semData };
+  }
+  // ---------- extrato bancario ----------
+  const valorExtrato = (v) => { if (typeof v === 'number') return v; const s = String(v ?? '').trim(), n = Math.abs(num(s.replace(/-/g, ''))); return /-|^\(|\bd\b/i.test(s) ? -n : n; };
+  const chaveExtrato = (d) => norm(d).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'sem descricao';
+  // O mesmo lancamento gera sempre a mesma chave; dois iguais no mesmo dia recebem 1 e 2.
+  function fechaExtrato(l) {
+    const vezes = {}, itens = l.filter((x) => x.data && x.valor).map((x) => { const k = [x.data, x.id || norm(x.descricao), x.valor.toFixed(2)].join('|').slice(0, 200); vezes[k] = (vezes[k] || 0) + 1; return { chave: k + '|' + vezes[k], data: x.data, descricao: limparTexto(x.descricao).slice(0, 160) || 'Sem descrição', valor: r2(x.valor) }; });
+    const ds = itens.map((x) => x.data).sort();
+    return { itens, de: ds[0], ate: ds[ds.length - 1], semData: l.filter((x) => !x.data).length };
+  }
+  function lerExtrato(linhas, cab, mapa) {
+    const v = (l, c) => (mapa[c] === undefined ? 0 : valorExtrato(l[mapa[c]]));
+    return fechaExtrato(linhas.slice(cab + 1).filter((l) => l && String(l[mapa.descricao] ?? '').trim() && !/^saldo\b/.test(norm(l[mapa.descricao])))
+      .map((l) => ({ data: data(l[mapa.data]), descricao: String(l[mapa.descricao]), valor: mapa.valor === undefined ? Math.abs(v(l, 'credito')) - Math.abs(v(l, 'debito')) : v(l, 'valor') })));
+  }
+  function lerOfx(txt) {
+    const pega = (b, t) => ((b.match(new RegExp('<' + t + '>([^<\\r\\n]*)', 'i')) || [])[1] || '').trim();
+    return fechaExtrato(txt.split(/<STMTTRN>/i).slice(1).map((b) => {
+      const d = pega(b, 'DTPOSTED'), v = pega(b, 'TRNAMT'), a = pega(b, 'NAME'), m = pega(b, 'MEMO');
+      return { data: valida(d.slice(0, 4), d.slice(4, 6), d.slice(6, 8)), id: pega(b, 'FITID'), valor: /,/.test(v) ? num(v) : Number(v) || 0, descricao: [a, m].filter((x, i, l) => x && l.indexOf(x) === i).join(' ').replace(/&amp;/g, '&') };
+    }));
+  }
+  function classificar(l, regras = {}) {
+    const k = chaveExtrato(l.descricao); if (regras[k]) return regras[k];
+    if (l.valor > 0) return /shopee|shps/.test(k) ? CAT_ENTRADA[0] : /mercado ?(livre|pago)/.test(k) ? CAT_ENTRADA[1] : /tiktok|bytedance/.test(k) ? CAT_ENTRADA[2] : '';
+    return /simples nacional|\bdas\b/.test(k) ? 'Impostos sobre vendas' : /tarifa|cesta de servicos/.test(k) ? 'Outras' : '';
+  }
+  // Fluxo diario. Transferencia entre contas proprias nao e entrada nem saida.
+  function fluxo(extrato, repasses, de, ate) {
+    const dias = {}, ent = {}, sai = {}, T = { entrou: 0, saiu: 0, repassado: 0, doMarketplace: 0, semCategoria: 0 }, g = (d) => (dias[d] ||= { data: d, entrou: 0, saiu: 0, repassado: 0, doMarketplace: 0 });
+    for (const x of extrato) {
+      if (x.data < de || x.data > ate || x.categoria === TRANSFERENCIA) continue;
+      const v = +x.valor, c = x.categoria || 'A classificar', y = g(x.data);
+      if (!x.categoria) T.semCategoria++;
+      if (v > 0) { y.entrou += v; T.entrou += v; ent[c] = (ent[c] || 0) + v; } else { y.saiu -= v; T.saiu -= v; sai[c] = (sai[c] || 0) - v; }
+      if (/^Repasse /.test(c)) { y.doMarketplace += v; T.doMarketplace += v; }
+    }
+    for (const x of repasses) if (x.data >= de && x.data <= ate) { g(x.data).repassado += +x.valor; T.repassado += +x.valor; }
+    let acum = 0; const red = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? r2(v) : v])), ord = (o) => Object.entries(o).map(([k, v]) => [k, r2(v)]).sort((a, b) => b[1] - a[1]);
+    return { de, ate, totais: { ...red(T), saldo: r2(T.entrou - T.saiu) }, dias: Object.values(dias).sort((a, b) => a.data.localeCompare(b.data)).map((x) => { acum += x.entrou - x.saiu; return { ...red(x), saldo: r2(x.entrou - x.saiu), acumulado: r2(acum) }; }), entradas: ord(ent), saidas: ord(sai) };
+  }
+  // So categorias de despesa vao para a DRE. Pecas, Ads e imposto a DRE ja calcula pelas vendas.
+  function despesasDoExtrato(extrato) {
+    const g = {};
+    for (const x of extrato) if (CATEGORIAS.includes(x.categoria)) (g[x.data + x.categoria] ||= { nome: x.categoria, categoria: x.categoria, tipo: 'unica', data: x.data, loja: null, valor: 0 }).valor -= +x.valor;
+    return Object.values(g);
+  }
+
   // ---------- custos, regras e taxas ----------
+  // Margem minima antes de Ads: depende da curva do anuncio e do tamanho.
+  const minimaDe = (rg, curva, t) => { const g = ((rg || {}).margens || []).find((x) => x.tams.includes(t)); return +((g ? g[curva] : (rg || {})['min_' + String(curva).toLowerCase()]) ?? 0); };
   // Vale o ultimo valor com inicio ate a data da venda; assim mudar um custo nao altera meses passados.
   const vigente = (lista, dt) => lista.filter((x) => x.desde <= dt).sort((a, b) => (a.desde < b.desde ? 1 : -1))[0];
   function custosEm(custos) {
@@ -214,7 +335,6 @@
   function analisar(pedidos, o) {
     const { de, ate, loja = '', config = {}, regras = [], custos = [], skus = {}, curvas = {}, taxas = {}, canais = {}, ads = [], despesas = [], campanhas = [] } = o;
     const dias = nDias(de, ate), custoDe = custosEm(custos), regra = vigente(regras, ate) || {};
-    const min = { A: regra.min_a, B: regra.min_b, C: regra.min_c };
     const T = { vendido: 0, faturamento: 0, devolucoes: 0, pedidos: 0, kits: 0, pecas: 0, taxas: 0, comissao: 0, servico: 0, cupons: 0, campanhas: 0, incentivos: 0, imposto: 0, custo: 0, embalagem: 0, cancelados: 0, devolvidos: 0, naoPagos: 0, semCusto: 0, taxaEstimada: 0, pedidosAds: 0 };
     const an = {}, pr = {}, ta = {}, uf = {}, ci = {}, di = {}, lo = {}, falta = {}, sem = Array(7).fill(0), infoLoja = {}, perdas = {}, itens = [], ordens = [];
     const daLoja = (id) => (infoLoja[id] ||= { vendido: 0, pedidos: 0, cancelados: 0, devolvidos: 0 });
@@ -315,14 +435,14 @@
       acum += x.vendas;
       const curva = curvas[id] || (antes < (config.corte_a || 60) ? 'A' : antes < (config.corte_b || 90) ? 'B' : 'C');
       const tams = Object.values(x.vars).sort((a, b) => b.kits - a.kits || b.vendas - a.vendas).map((v) => {
-        const y = fecha(v), isca = v.t === config.isca;
-        const pmin = y.custoKit ? precoPara(isca ? 0 : min[curva] || 0, { custo: y.custoKit, faixas: taxas[canais[x.loja]] || [], imposto: regra.imposto, embalagem: regra.embalagem }) : null;
-        return { ...y, p: v.p, n: v.n, t: v.t, isca, precoMinimo: pmin, abaixo: !isca && y.margem !== null && min[curva] > 0 && y.margem < min[curva] };
+        const y = fecha(v), isca = v.t === config.isca, minima = isca ? 0 : minimaDe(regra, curva, v.t);
+        const pmin = y.custoKit ? precoPara(minima, { custo: y.custoKit, faixas: taxas[canais[x.loja]] || [], imposto: regra.imposto, embalagem: regra.embalagem }) : null;
+        return { ...y, p: v.p, n: v.n, t: v.t, isca, minima, precoMinimo: pmin, abaixo: y.margem !== null && y.margem < minima };
       });
       const pd = perdas[id] || {}, r = porAn[id], f = fecha(x);
       // Custo de Ads em uma venda que veio de Ads: gasto / conversoes, ou a proporcao gasto / vendas do relatorio.
       const custoAds = !r ? null : r.conversoes > 0 ? r2(r.gasto / r.conversoes) : r.vendas > 0 ? r2((r.gasto / r.vendas) * f.precoMedio) : null;
-      return { id, loja: x.loja, ...f, participacao: T.faturamento ? r2((x.vendas / T.faturamento) * 100) : 0, curva, minima: min[curva] || null, gastoAds: r2(r ? r.gasto : 0), roas: r && r.gasto ? r2(r.vendas / r.gasto) : null, custoAds, sobraComAds: custoAds === null || f.sobraPorVenda === null ? null : r2(f.sobraPorVenda - custoAds), cancelados: pd.cancelado || 0, devolvidos: pd.devolvido || 0, tams };
+      return { id, loja: x.loja, ...f, participacao: T.faturamento ? r2((x.vendas / T.faturamento) * 100) : 0, curva, minima: x.vendas > 0 ? r2(tams.reduce((a, v) => a + v.minima * v.vendas, 0) / x.vendas) : null, gastoAds: r2(r ? r.gasto : 0), roas: r && r.gasto ? r2(r.vendas / r.gasto) : null, custoAds, sobraComAds: custoAds === null || f.sobraPorVenda === null ? null : r2(f.sobraPorVenda - custoAds), cancelados: pd.cancelado || 0, devolvidos: pd.devolvido || 0, tams };
     });
     const lista = (g, n) => Object.values(g).sort((a, b) => b.vendas - a.vendas).slice(0, n).map((x) => ({ ...x, vendas: r2(x.vendas) }));
     const sobra = T.faturamento + T.incentivos - T.taxas - T.cupons - T.campanhas - T.imposto - T.embalagem - T.custo;
@@ -344,6 +464,70 @@
         return { ...x, itens: x.itens.map((i) => ({ a: i.l.a, r: rotulo(i.l), q: i.l.q })), valor: v, incentivo: soma(x.itens, 'incentivo'), custo: s === null ? null : soma(x.itens, 'custo'), ...Object.fromEntries(PARTES.map((c) => [c, soma(x.itens, c)])), sobra: s, margem: s === null ? null : pct(s, v) };
       }).sort((a, b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id))) } : {}),
     };
+  }
+
+  // ---------- regras de preco para os agentes ----------
+  // ROAS que deixa a margem 'alvo' depois do Ads. null = nao ha espaco.
+  const roasPara = (preco, sobra, alvo) => { const livre = sobra - (preco * alvo) / 100; return preco > 0 && livre > 0.005 ? Math.ceil((preco / livre) * 10 - 1e-9) / 10 : null; };
+  // Acima do preco minimo, a virada de faixa de taxa pode derrubar a margem de novo.
+  function precosRuins(margem, o, min) {
+    return o.faixas.slice(0, -1).map((f) => f.ate).filter((a) => a > min && simular(a, o).margem < margem).map((a) => {
+      const i = o.faixas.findIndex((f) => f.ate === a) + 1, p = precoPara(margem, { ...o, faixas: o.faixas.slice(i) }), fim = o.faixas[i].ate;
+      return { de: a, ate: r2((p === null ? fim : fim === null ? p : Math.min(p, fim)) - 0.01) };
+    });
+  }
+  // o: { catalogo, r (analisar), regra, custos, skus, taxas, canais, curvas, operacao, isca, data }
+  function tabelaPrecos(o) {
+    const { catalogo = [], r, regra: rg = {}, skus = {}, taxas = {}, canais = {}, curvas = {}, operacao = 0 } = o, custoDe = custosEm(o.custos || []), g = {};
+    const an = (id, nome, loja) => (g[id] ||= { id, nome, loja, vars: {} });
+    for (const c of catalogo) { const a = an(c.loja + ':' + chave(c.nome), c.nome, c.loja); a.vars[c.produtos + '|' + c.pecas + '|' + c.tamanho] = { p: c.produtos, n: +c.pecas, t: c.tamanho, k: c.sku, cadastro: +c.preco }; }
+    for (const x of r.anuncios) { const a = an(x.id, x.nome, x.loja); a.venda = x; for (const v of x.tams) (a.vars[v.p + '|' + v.n + '|' + v.t] ||= { p: v.p, n: v.n, t: v.t, k: '', cadastro: null }).venda = v; }
+    return Object.values(g).map((a) => {
+      const curva = a.venda ? a.venda.curva : curvas[a.id] || 'C', faixas = taxas[canais[a.loja]] || [];
+      const vars = Object.values(a.vars).sort((x, y) => x.n - y.n || x.t.localeCompare(y.t)).map((v) => {
+        const custo = custoKit({ p: v.p, n: v.n, t: v.t, k: v.k }, o.data, custoDe, skus) ?? (v.venda ? v.venda.custoKit : null), minima = v.t === o.isca ? 0 : minimaDe(rg, curva, v.t), real = !!(v.venda && v.venda.kits), preco = real ? v.venda.precoMedio : v.cadastro;
+        const b = { p: v.p, n: v.n, t: v.t, sku: v.k, nome: rotulo(v), custo, minima, preco, base: real ? 'vendido' : 'cadastro', kits: real ? v.venda.kits : 0 };
+        if (custo === null || !faixas.length || !(preco > 0)) return { ...b, sobra: null, margem: null, precoMinimo: null, desconto: 0, evitar: [], roasMin: null, roasIdeal: null, status: 'sem custo' };
+        const op = { custo, faixas, imposto: rg.imposto, embalagem: (+rg.embalagem || 0) + operacao }, s = simular(preco, op), taxa = s.taxa;
+        const sobra = real && v.venda.sobraPorVenda !== null ? r2(v.venda.sobraPorVenda - operacao) : s.sobra, margem = r2((sobra / preco) * 100), pmin = precoPara(minima, op);
+        // Preco de cadastro nao mostra a promocao em vigor: sem venda, nao se sugere desconto nem ROAS.
+        const cabe = real && margem >= minima && pmin !== null && pmin < preco, desconto = cabe ? Math.floor((1 - pmin / preco) * 1000) / 10 : 0;
+        return { ...b, taxa, sobra, margem, precoMinimo: pmin, desconto, evitar: pmin === null ? [] : precosRuins(minima, op, pmin).filter((x) => x.de < preco), roasMin: real ? roasPara(preco, sobra, +rg.sobra_min || 0) : null, roasIdeal: real ? roasPara(preco, sobra, +rg.sobra_ideal || 0) : null, status: !real ? 'sem venda' : margem < minima ? 'abaixo' : desconto >= 1 ? 'pode' : 'limite' };
+      });
+      // Media do anuncio: pelo que vendeu; sem venda, media simples das variacoes pelo preco de cadastro.
+      const vend = vars.filter((v) => v.kits && v.sobra !== null), base = vend.length ? vend : vars.filter((v) => v.sobra !== null), q = (v) => (vend.length ? v.kits : 1), som = (f) => base.reduce((x, v) => x + f(v) * q(v), 0), n = som(() => 1), P0 = som((v) => v.preco), S0 = som((v) => v.sobra);
+      return { id: a.id, nome: a.nome, loja: a.loja, curva, kits: a.venda ? a.venda.kits : 0, vendas: a.venda ? a.venda.vendas : 0, base: vend.length ? 'vendido' : 'cadastro', preco: n ? r2(P0 / n) : null, sobra: n ? r2(S0 / n) : null, margem: P0 > 0 ? r2((S0 / P0) * 100) : null, minima: P0 > 0 ? r2(som((v) => v.minima * v.preco) / P0) : null, roasMin: vend.length ? roasPara(P0 / n, S0 / n, +rg.sobra_min || 0) : null, roasIdeal: vend.length ? roasPara(P0 / n, S0 / n, +rg.sobra_ideal || 0) : null, roas: a.venda ? a.venda.roas : null, podem: vars.filter((v) => v.status === 'pode').length, abaixo: vars.filter((v) => v.status === 'abaixo').length, vars };
+    }).sort((a, b) => b.vendas - a.vendas || a.nome.localeCompare(b.nome));
+  }
+
+  // ---------- cadastro de anuncios ----------
+  function alertasCatalogo(catalogo) {
+    const out = [], g = {}, moda = (l) => { const c = {}; for (const x of l) c[x] = (c[x] || 0) + 1; return +Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; }, din = (v) => 'R$ ' + v.toFixed(2).replace('.', ',');
+    for (const c of catalogo) (g[c.loja + '|' + c.anuncio_id] ||= []).push(c);
+    for (const l of Object.values(g)) {
+      const poe = (tipo, texto) => out.push({ loja: l[0].loja, anuncio_id: l[0].anuncio_id, nome: l[0].nome, tipo, texto }), sem = l.filter((c) => !c.sku);
+      if (sem.length) poe('SKU', `Sem SKU: ${sem.map((c) => c.variacao || c.variacao_id).join('; ')}`);
+      const rep = {}; for (const c of l) if (c.sku) (rep[c.sku] ||= []).push(c);
+      for (const [k, v] of Object.entries(rep)) if (v.length > 1) poe('SKU', `${k} está em ${v.length} variações: ${v.map((c) => c.variacao).join('; ')}`);
+      for (const c of l) if (c.sku) { const n = lerSku('', c.variacao, ''), s = lerSku(c.sku, '', ''); if (s.n && ((n.t !== '?' && n.t !== s.t) || (n.n && n.n !== s.n))) poe('SKU', `"${c.variacao}" usa o SKU ${c.sku}`); }
+      const ok = l.filter((c) => +c.pecas && c.tamanho !== '?' && +c.preco > 0), ns = [...new Set(ok.map((c) => +c.pecas))].sort((a, b) => a - b), preco = (n, t) => (ok.find((c) => +c.pecas === n && c.tamanho === t) || {}).preco, tipico = {};
+      for (const n of ns) tipico[n] = moda(ok.filter((c) => +c.pecas === n).map((c) => +c.preco));
+      const foraDoNormal = (n, t) => t !== '01' && Math.abs(+preco(n, t) / tipico[n] - 1) > 0.15;
+      for (let i = 1; i < ns.length; i++) {
+        const a = ns[i - 1], b = ns[i], ts = TAMANHOS.filter((t) => preco(a, t) && preco(b, t) && +preco(b, t) <= +preco(a, t) && !foraDoNormal(a, t) && !foraDoNormal(b, t));
+        if (ts.length) poe('Preço', `${b} peças custam o mesmo ou menos que ${a}, ${ts.length > 5 ? 'na maioria dos tamanhos' : `tamanho ${ts.join(', ')}`} (${din(+preco(b, ts[ts.length - 1]))})`);
+      }
+      for (const c of ok) if (foraDoNormal(+c.pecas, c.tamanho)) poe('Preço', `${rotulo({ n: +c.pecas, t: c.tamanho })} custa ${din(+c.preco)}; os outros tamanhos, ${din(tipico[+c.pecas])}`);
+      if (l.some((c) => !c.produtos)) poe('Produto', 'Não reconheci o produto. Confira o SKU.');
+    }
+    return out;
+  }
+  // O mesmo kit em varios anuncios: qual vende mais.
+  function testeKits(catalogo, r) {
+    const g = {}, an = (p, n, id, nome, loja) => ((g[p + '|' + n] ||= { p, n, ofertas: {} }).ofertas[id] ||= { id, nome, loja, kits: 0, vendas: 0, sobra: 0, base: 0 });
+    for (const c of catalogo) if (c.produtos && +c.pecas) an(c.produtos, +c.pecas, c.loja + ':' + chave(c.nome), c.nome, c.loja);
+    for (const a of r.anuncios) for (const v of a.tams) if (v.p && v.n) { const x = an(v.p, v.n, a.id, a.nome, a.loja); x.kits += v.kits; x.vendas += v.vendas; if (v.sobraFinal !== null) { x.sobra += v.sobraFinal; x.base += v.vendas; } }
+    return Object.values(g).map((k) => ({ ...k, nome: `${k.n} peças: ${k.p.split('+').map((p) => (PRODUTOS.find((y) => y.id === p) || { nome: p }).nome.toLowerCase()).join(' + ')}`, ofertas: Object.values(k.ofertas).map((x) => ({ id: x.id, nome: x.nome, loja: x.loja, kits: x.kits, vendas: r2(x.vendas), margem: x.base > 0 ? r2((x.sobra / x.base) * 100) : null })).sort((a, b) => b.kits - a.kits) })).filter((k) => k.ofertas.length > 1).sort((a, b) => b.ofertas.reduce((s, x) => s + x.vendas, 0) - a.ofertas.reduce((s, x) => s + x.vendas, 0));
   }
 
   // ---------- estoque ----------
@@ -385,17 +569,6 @@
       ...Object.keys((c[0] || { f: {} }).f).map((k) => L(k, (x) => x.f[k])), L('Resultado', (x) => x.res, 'final')].filter((l) => !['menos', 'mais'].includes(l.tipo) || l.total);
   }
 
-  const TEMAS = [
-    ['Tamanho e medidas', /tamanho|\btam\b|medida|veste|serve|\banos?\b|\bmeses\b|grande|pequen|numeracao|forma/],
-    ['Cor e estampa', /\bcor\b|\bcores\b|estampa|sortid|escolher|branc|pret|azul/],
-    ['Prazo e entrega', /prazo|chega|entrega|envio|enviad|postad|rastre|demora|quando/],
-    ['Tecido e qualidade', /tecido|algodao|qualidade|transparent|gross|\bfino\b|encolhe|desbota|material/],
-    ['Troca e devolução', /troca|trocar|devol|reembols|defeito|rasgad|errad|faltand|faltou|veio/],
-    ['Preço e desconto', /preco|desconto|cupom|frete|promocao|valor|atacado/],
-    ['Kit e quantidade', /\bkit\b|quantas|pecas|\bvem\b|conjunto|unidade/],
-    ['Estoque', /estoque|disponivel|repor|esgotad|\btem\b/],
-  ];
-  const tema = (t) => (TEMAS.find(([, re]) => re.test(norm(t))) || ['Outros'])[0];
   const limparTexto = (t) => String(t).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[número]').trim().slice(0, 300);
 
   // resumos: linhas de resumo_mensal { loja, mes, vendas }
@@ -405,7 +578,7 @@
     return { ano: config.ano, alvo, meses, total: r2(total), media: usados ? r2(total / usados) : 0, usados, faltaPorMes: usados < 12 ? r2(Math.max(0, alvo * 12 - total) / (12 - usados)) : 0 };
   }
 
-  const PK = { PRODUTOS, TAMANHOS, MESES, CATEGORIAS, CAMPOS, norm, num, data, chave, r2, iso, dia, somaDias, nDias, fimMes, mesesEntre, lerCabecalho, detectarTipo, lerSku, lerPedidos, lerAds, vigente, custosEm, taxaEstimada, simular, precoPara, despesaNoPeriodo, variacao, analisar, cobertura, estoqueDaVariacao, dre, tema, limparTexto, meta };
+  const PK = { PRODUTOS, TAMANHOS, MESES, CATEGORIAS, CAMPOS, norm, num, data, chave, r2, iso, dia, somaDias, nDias, fimMes, mesesEntre, lerCabecalho, detectarTipo, lerSku, lerPedidos, lerAds, vigente, custosEm, taxaEstimada, simular, precoPara, despesaNoPeriodo, variacao, analisar, cobertura, estoqueDaVariacao, dre, limparTexto, meta, TIPOS, TRANSFERENCIA, CAT_ENTRADA, CAT_SAIDA, camposFaltando, lerCatalogo, lerEstoque, lerRepasses, lerExtrato, lerOfx, chaveExtrato, classificar, fluxo, despesasDoExtrato, minimaDe, roasPara, tabelaPrecos, alertasCatalogo, testeKits };
   raiz.PK = PK;
   if (typeof module !== 'undefined' && module.exports) module.exports = PK;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

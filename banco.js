@@ -13,7 +13,7 @@
     async todos(tabela, ordem) {
       const tudo = [];
       for (let i = 0; ; i += 1000) {
-        const l = ok(await cli.from(tabela).select('*').order(ordem).range(i, i + 999));
+        const l = ok(await ordem.split(',').reduce((q, c) => q.order(c), cli.from(tabela).select('*')).range(i, i + 999));
         tudo.push(...l);
         if (l.length < 1000) return tudo;
       }
