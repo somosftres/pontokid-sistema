@@ -58,7 +58,7 @@
       { id: 'nome', nome: 'Nome do anúncio', obrig: 1, alias: ['nome do produto', 'titulo', 'product name'] },
       { id: 'vid', nome: 'ID da variação', obrig: 1, alias: ['variante identificador', 'identificador da variacao', 'sku id', 'codigo da variacao'] },
       { id: 'preco', nome: 'Preço de cadastro', obrig: 1, alias: ['preco', 'price'] },
-      { id: 'variacao', nome: 'Nome da variação', alias: ['nome', 'nome da variacao', 'variacao', 'variantes'] },
+      { id: 'variacao', nome: 'Nome da variação', alias: ['nome', 'nome da variacao', 'variacao', 'variantes', 'variation value', 'opcao de variacao'] },
       { id: 'sku', nome: 'SKU da variação', alias: ['sku', 'seller sku', 'sku do vendedor'] },
     ],
     estoque: [

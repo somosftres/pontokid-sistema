@@ -376,7 +376,7 @@
       if (/\.csv$/i.test(f.name)) {
         const t = texto();
         wb = XLSX.read(t, { type: 'string', raw: true });
-      } else wb = XLSX.read(buf, { type: 'array' });
+      } else wb = XLSX.read(buf, { type: 'array', nodim: true }) /* TikTok declara menos linhas do que tem */;
       for (const n of wb.SheetNames) {
         const linhas = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }), tipo = P.detectarTipo(linhas), h = P.lerCabecalho(linhas, tipo);
         if (!melhor || h.pontos > melhor.h.pontos) melhor = { linhas, tipo, h };
