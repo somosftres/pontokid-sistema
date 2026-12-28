@@ -32,6 +32,7 @@
       { id: 'via_ads', nome: 'Venda por publicidade (sim ou não)', alias: ['venda por publicidade'] },
       { id: 'uf', nome: 'Estado do comprador', alias: ['uf', 'estado do comprador', 'estado 1', 'state'] },
       { id: 'cidade', nome: 'Cidade do comprador', alias: ['cidade', 'city'] },
+      { id: 'cliente', nome: 'Usuário do comprador (vira código)', alias: ['nome de usuario comprador', 'nome de usuario do comprador', 'nome de usuario', 'username comprador', 'buyer username', 'apelido do comprador'] },
     ],
     ads: [
       { id: 'nome', nome: 'Nome do anúncio', obrig: 1, alias: ['nome do anuncio', 'nome do produto', 'titulo do anuncio patrocinado', 'titulo', 'campanha', 'product name'] },
@@ -40,6 +41,17 @@
       { id: 'conversoes', nome: 'Vendas por Ads (quantidade)', alias: ['conversoes', 'itens vendidos', 'pedidos', 'sku orders', 'orders', 'vendas por publicidade'] },
       { id: 'cliques', nome: 'Cliques', alias: ['cliques', 'clicks'] },
       { id: 'impressoes', nome: 'Impressões', alias: ['impressoes', 'impressions'] },
+    ],
+    afiliados: [
+      { id: 'pedido', nome: 'Número do pedido', obrig: 1, alias: ['id do pedido', 'n do pedido', 'numero do pedido', 'order id'] },
+      { id: 'comissao', nome: 'Comissão do afiliado', obrig: 1, alias: ['despesas r', 'despesas', 'comissao do afiliado', 'comissao total do pedido r', 'comissao total do pedido', 'comissao do afiliado r', 'comissao estimada', 'comissao r', 'comissao'] },
+      { id: 'afiliado', nome: 'Afiliado', alias: ['nome do afiliado', 'nome de usuario do afiliado', 'id do afiliado', 'afiliado'] },
+    ],
+    canais: [
+      { id: 'canal', nome: 'Canal de origem', obrig: 1, alias: ['canal', 'fonte de trafego', 'fonte do trafego', 'origem do trafego', 'origem', 'canais', 'fonte'] },
+      { id: 'vendas', nome: 'Vendas (R$)', obrig: 1, alias: ['vendas', 'vendas brl', 'vendas r', 'vendas pedido pago brl', 'vendas pedido confirmado brl', 'faturamento', 'receita'] },
+      { id: 'pedidos', nome: 'Pedidos', alias: ['pedidos', 'pedidos pagos', 'pedidos confirmados'] },
+      { id: 'visitantes', nome: 'Visitantes', alias: ['visitantes', 'visitantes unicos', 'visitas', 'visitantes do produto'] },
     ],
     catalogo: [
       { id: 'anuncio', nome: 'ID do anúncio', obrig: 1, alias: ['id do produto', 'et title product id', 'codigo do anuncio', 'product id'] },
@@ -68,7 +80,8 @@
       { id: 'debito', nome: 'Saída', alias: ['debito', 'debito r', 'saida', 'saidas', 'saidas r'] },
     ],
   };
-  const TIPOS = { pedidos: 'Pedidos', ads: 'Ads', repasses: 'Repasses da loja', extrato: 'Extrato bancário', estoque: 'Estoque (UpSeller)', catalogo: 'Anúncios e preços' };
+  const CANAIS_VENDA = ['Pesquisa', 'Recomendação', 'Shopee Ads', 'Afiliados', 'Lives', 'Vídeos', 'Página da loja', 'Outros'];
+  const TIPOS = { pedidos: 'Pedidos', ads: 'Ads', afiliados: 'Pedidos de afiliados', canais: 'Vendas por canal', repasses: 'Repasses da loja', extrato: 'Extrato bancário', estoque: 'Estoque (UpSeller)', catalogo: 'Anúncios e preços' };
   const TRANSFERENCIA = 'Transferência entre contas';
   const CAT_ENTRADA = ['Repasse Shopee', 'Repasse Mercado Livre', 'Repasse TikTok Shop', 'Outras entradas'];
   const CAT_SAIDA = [...CATEGORIAS, 'Fornecedores e peças', 'Ads', 'Impostos sobre vendas', 'Empréstimos', 'Retirada pessoal'];
@@ -149,6 +162,18 @@
     if (!vs.length) return null;
     return vs.every((x) => x === vs[0]) ? vs[0] : vs.reduce((a, b) => a + b, 0);
   }
+  function hora(v) {
+    if (v instanceof Date && !Number.isNaN(+v)) return v.getHours();
+    if (typeof v === 'number') return v % 1 ? Math.floor((v % 1) * 24 + 1e-6) : null;
+    const m = String(v ?? '').match(/\b(\d{1,2}):\d{2}/); return m && +m[1] < 24 ? +m[1] : null;
+  }
+  // Codigo de 53 bits: reconhece quem voltou a comprar sem guardar o nome.
+  function codigo(x) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (const c of norm(x)) { const n = c.charCodeAt(0); a = Math.imul(a ^ n, 2654435761); b = Math.imul(b ^ n, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  }
   // Nome, CPF, telefone e endereco do comprador nunca entram no resultado.
   function lerPedidos(linhas, cab, mapa) {
     const grupos = new Map(), pedidos = [];
@@ -174,6 +199,9 @@
       if (camp) detalhe.campanha = r2(camp);
       const inc = mapa.incentivo === undefined ? 0 : ls.reduce((a, l) => a + Math.abs(num(l[mapa.incentivo])), 0);
       if (inc) detalhe.incentivo = r2(inc);
+      const h = hora(ls[0][mapa.data]), quem = mapa.cliente === undefined ? '' : String(ls[0][mapa.cliente] ?? '').trim();
+      if (h !== null) detalhe.h = h;
+      if (quem && !/^\*+$/.test(quem)) detalhe.cli = codigo(quem);
       pedidos.push({
         id, data: dt, status, taxa: partes.every((x) => x === null) ? null : r2(partes.reduce((a, x) => a + (x || 0), 0)),
         detalhe, via_ads: mapa.via_ads === undefined ? null : ls.some((l) => /^(sim|yes|true|1)\b/.test(norm(l[mapa.via_ads]))),
@@ -228,6 +256,24 @@
     }
     const itens = [...m.values()], ds = itens.map((x) => x.data).sort();
     return { itens, de: ds[0], ate: ds[ds.length - 1], semData };
+  }
+  function lerAfiliados(linhas, cab, mapa) {
+    const m = new Map();
+    for (const l of linhas.slice(cab + 1)) { const p = String((l || [])[mapa.pedido] ?? '').trim(); if (/\d/.test(p)) m.set(p, r2((m.get(p) || 0) + Math.abs(num(l[mapa.comissao])))); }
+    return [...m].map(([pedido, comissao]) => ({ pedido, comissao }));
+  }
+  function nomeCanal(x) {
+    const n = norm(x);
+    return /afiliad/.test(n) ? 'Afiliados' : /\bads?\b|anuncio|publicidade|patrocinad/.test(n) ? 'Shopee Ads' : /pesquisa|busca|search/.test(n) ? 'Pesquisa' : /recomenda|descobert|para voce/.test(n) ? 'Recomendação' : /\blives?\b|ao vivo/.test(n) ? 'Lives' : /video/.test(n) ? 'Vídeos' : /loja|perfil/.test(n) ? 'Página da loja' : 'Outros';
+  }
+  function lerCanais(linhas, cab, mapa) {
+    const m = {}, g = (l, c) => (mapa[c] === undefined ? 0 : num(l[mapa[c]]));
+    for (const l of linhas.slice(cab + 1)) {
+      const n = String((l || [])[mapa.canal] ?? '').trim(); if (!n || /^total/i.test(n)) continue;
+      const x = (m[nomeCanal(n)] ||= { canal: nomeCanal(n), vendas: 0, pedidos: 0, visitantes: 0 });
+      x.vendas = r2(x.vendas + g(l, 'vendas')); x.pedidos += g(l, 'pedidos'); x.visitantes += g(l, 'visitantes');
+    }
+    return Object.values(m);
   }
   // ---------- extrato bancario ----------
   const valorExtrato = (v) => { if (typeof v === 'number') return v; const s = String(v ?? '').trim(), n = Math.abs(num(s.replace(/-/g, ''))); return /-|^\(|\bd\b/i.test(s) ? -n : n; };
@@ -302,7 +348,7 @@
   // o: { custo, faixas, imposto, embalagem, ads, afiliado } (percentuais de 0 a 100)
   function simular(preco, o) {
     const taxa = taxaEstimada(o.faixas, preco), pct = (x) => (preco * (x || 0)) / 100;
-    const x = { taxa, imposto: pct(o.imposto), ads: pct(o.ads), afiliado: pct(o.afiliado), embalagem: o.embalagem || 0, custo: o.custo };
+    const x = { taxa, imposto: pct(o.imposto), antecipa: pct(o.antecipa), destaque: pct(o.destaque), ads: pct(o.ads), afiliado: pct(o.afiliado), embalagem: o.embalagem || 0, custo: o.custo };
     const sobra = preco - Object.values(x).reduce((a, b) => a + b, 0);
     return { preco, ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, r2(v)])), sobra: r2(sobra), margem: preco > 0 ? r2((sobra / preco) * 100) : 0 };
   }
@@ -310,7 +356,7 @@
   function precoPara(margem, o) {
     let ini = 0.01;
     for (const f of o.faixas) {
-      const livre = 1 - (f.pct + (o.imposto || 0) + (o.ads || 0) + (o.afiliado || 0) + margem) / 100;
+      const livre = 1 - (f.pct + (o.imposto || 0) + (o.antecipa || 0) + (o.destaque || 0) + (o.ads || 0) + (o.afiliado || 0) + margem) / 100;
       if (livre > 0) {
         const p = Math.max(ini, Math.ceil(((o.custo + (o.embalagem || 0) + f.fixo) / livre) * 100 - 1e-6) / 100);
         if (f.ate === null || p < f.ate) return r2(p);
@@ -328,15 +374,15 @@
       .reduce((t, m) => t + (x.valor / nDias(`${m}-01`, fimMes(m))) * sobrepoe(de, ate, `${m}-01`, fimMes(m)), 0);
   }
   // Partes que saem de cada venda. Incentivo da plataforma soma, o resto desconta.
-  const PARTES = ['comissao', 'servico', 'cupom', 'campanha', 'imposto', 'embalagem', 'ads'];
+  const PARTES = ['comissao', 'servico', 'antecipa', 'afiliado', 'cupom', 'campanha', 'imposto', 'embalagem', 'ads'];
   const variacao = (a, b) => (b ? r2((a / b - 1) * 100) : null);
   const rotulo = (l) => [l.n ? `${l.n} ${l.n === 1 ? 'peça' : 'peças'}` : '', l.t === '?' ? 'tamanho não identificado' : `tamanho ${l.t}`].filter(Boolean).join(', ');
   // o.detalhar = true devolve tambem a lista venda por venda.
   function analisar(pedidos, o) {
-    const { de, ate, loja = '', config = {}, regras = [], custos = [], skus = {}, curvas = {}, taxas = {}, canais = {}, ads = [], despesas = [], campanhas = [] } = o;
+    const { de, ate, loja = '', config = {}, regras = [], custos = [], skus = {}, curvas = {}, taxas = {}, canais = {}, ads = [], despesas = [], campanhas = [], afiliados = {} } = o;
     const dias = nDias(de, ate), custoDe = custosEm(custos), regra = vigente(regras, ate) || {};
-    const T = { vendido: 0, faturamento: 0, devolucoes: 0, pedidos: 0, kits: 0, pecas: 0, taxas: 0, comissao: 0, servico: 0, cupons: 0, campanhas: 0, incentivos: 0, imposto: 0, custo: 0, embalagem: 0, cancelados: 0, devolvidos: 0, naoPagos: 0, semCusto: 0, taxaEstimada: 0, pedidosAds: 0 };
-    const an = {}, pr = {}, ta = {}, uf = {}, ci = {}, di = {}, lo = {}, falta = {}, sem = Array(7).fill(0), infoLoja = {}, perdas = {}, itens = [], ordens = [];
+    const T = { vendido: 0, faturamento: 0, devolucoes: 0, pedidos: 0, kits: 0, pecas: 0, taxas: 0, comissao: 0, servico: 0, antecipa: 0, afiliados: 0, pedidosAfiliados: 0, cupons: 0, campanhas: 0, incentivos: 0, imposto: 0, custo: 0, embalagem: 0, cancelados: 0, devolvidos: 0, naoPagos: 0, semCusto: 0, taxaEstimada: 0, pedidosAds: 0 };
+    const an = {}, pr = {}, ta = {}, uf = {}, ci = {}, di = {}, lo = {}, falta = {}, sem = Array(7).fill(0), infoLoja = {}, perdas = {}, itens = [], ordens = [], canal = {}, horas = Array(24).fill(0); let comHora = 0;
     const daLoja = (id) => (infoLoja[id] ||= { vendido: 0, pedidos: 0, cancelados: 0, devolvidos: 0 });
     const lugar = (g, k, nome, v) => { const x = (g[k] ||= { nome, pedidos: 0, vendas: 0 }); x.pedidos++; x.vendas += v; };
 
@@ -357,7 +403,11 @@
       lugar(uf, p.uf || '?', p.uf || 'Não informado', total);
       if (p.cidade) lugar(ci, norm(p.cidade) + p.uf, p.cidade + (p.uf ? ', ' + p.uf : ''), total);
       sem[dia(p.data).getDay()] += total;
-      const ordem = { id: p.id, data: p.data, loja: p.loja, via_ads: p.via_ads ?? null, estimada: est, itens: [] };
+      const af = afiliados[`${p.loja}:${p.id}`], origem = af !== undefined ? 'Afiliados' : p.via_ads ? 'Shopee Ads' : '';
+      if (af !== undefined) T.pedidosAfiliados++;
+      const cn = (canal[origem] ||= { canal: origem, vendas: 0, pedidos: 0 }); cn.vendas += total; cn.pedidos++;
+      if (d.h !== undefined) { horas[d.h] += total; comHora++; }
+      const ordem = { canal: origem, id: p.id, data: p.data, loja: p.loja, via_ads: p.via_ads ?? null, estimada: est, itens: [] };
       ordens.push(ordem);
       for (const l of p.itens) {
         const parte = total > 0 ? l.v / total : 1 / p.itens.length, id = `${p.loja}:${chave(l.a)}`;
@@ -366,7 +416,7 @@
         else { taxa = p.taxa * parte; comissao = d.comissao === undefined ? taxa : Math.min(taxa, d.comissao * parte); }
         const extra = campanhas.filter((c) => c.loja === p.loja && c.de <= p.data && c.ate >= p.data && (!c.anuncio || c.anuncio === id)).reduce((a, c) => a + (l.v * c.pct) / 100 + c.fixo * l.q, 0);
         const cu = custoKit(l, p.data, custoDe, skus);
-        const x = { p, l, id, est, comissao, servico: taxa - comissao, cupom: (p.cupom || 0) * parte, campanha: (d.campanha || 0) * parte + extra, incentivo: (d.incentivo || 0) * parte, imposto: (l.v * (rg.imposto || 0)) / 100, embalagem: (rg.embalagem || 0) * parte, custo: cu === null ? null : cu * l.q, ads: 0 };
+        const x = { p, l, id, est, comissao, servico: taxa - comissao, antecipa: canais[p.loja] === 'shopee' ? (l.v * (rg.antecipa || 0)) / 100 : 0, afiliado: (af || 0) * parte, cupom: (p.cupom || 0) * parte, campanha: (d.campanha || 0) * parte + extra, incentivo: (d.incentivo || 0) * parte, imposto: (l.v * (rg.imposto || 0)) / 100, embalagem: (rg.embalagem || 0) * parte, custo: cu === null ? null : cu * l.q, ads: 0 };
         itens.push(x); ordem.itens.push(x);
       }
     }
@@ -400,15 +450,15 @@
     };
     for (const x of itens) {
       const { l, p } = x;
-      x.sobra = x.custo === null ? null : l.v + x.incentivo - x.comissao - x.servico - x.cupom - x.campanha - x.imposto - x.embalagem - x.custo;
-      T.faturamento += l.v; T.kits += l.q; T.pecas += l.q * l.n; T.taxas += x.comissao + x.servico; T.comissao += x.comissao; T.servico += x.servico; T.cupons += x.cupom; T.campanhas += x.campanha; T.incentivos += x.incentivo; T.imposto += x.imposto; T.embalagem += x.embalagem;
+      x.sobra = x.custo === null ? null : l.v + x.incentivo - x.comissao - x.servico - x.antecipa - x.afiliado - x.cupom - x.campanha - x.imposto - x.embalagem - x.custo;
+      T.faturamento += l.v; T.kits += l.q; T.pecas += l.q * l.n; T.taxas += x.comissao + x.servico; T.comissao += x.comissao; T.servico += x.servico; T.antecipa += x.antecipa; T.afiliados += x.afiliado; T.cupons += x.cupom; T.campanhas += x.campanha; T.incentivos += x.incentivo; T.imposto += x.imposto; T.embalagem += x.embalagem;
       if (x.est) T.taxaEstimada += l.v;
       if (x.custo === null) { T.semCusto += l.v; (falta[l.k || l.a + l.t] ||= { sku: l.k, nome: l.a, vendas: 0 }).vendas += l.v; } else T.custo += x.custo;
       const a = poe(an, x.id, l.a, x);
       a.loja = p.loja;
       Object.assign(poe((a.vars ||= {}), `${l.p}|${l.n}|${l.t}`, rotulo(l), x), { p: l.p, n: l.n, t: l.t });
       poe(ta, l.t, l.t, x); poe(lo, p.loja, p.loja, x);
-      const y = (di[p.data] ||= { data: p.data, vendas: 0, kits: 0 });
+      const y = (di[p.data] ||= { data: p.data, vendas: 0, kits: 0, ids: new Set() }); y.ids.add(p.loja + p.id);
       y.vendas += l.v; y.kits += l.q;
       const ps = l.p ? l.p.split('+') : [];
       for (const q of ps) {
@@ -430,6 +480,7 @@
       custoKit: x.kitsCusto ? r2(x.custo / x.kitsCusto) : null, custo: r2(x.custo), precoMedio: x.kits ? r2(x.vendas / x.kits) : 0, incentivo: r2(x.incentivo), ...Object.fromEntries(PARTES.map((c) => [c, r2(x[c])])),
     });
     let acum = 0;
+    const tamLoja = {}; for (const x of itens) poe((tamLoja[x.p.loja] ||= {}), x.l.t, x.l.t, x);
     const anuncios = Object.entries(an).sort((a, b) => b[1].vendas - a[1].vendas).map(([id, x]) => {
       const antes = T.faturamento ? (acum / T.faturamento) * 100 : 0;
       acum += x.vendas;
@@ -445,7 +496,7 @@
       return { id, loja: x.loja, ...f, participacao: T.faturamento ? r2((x.vendas / T.faturamento) * 100) : 0, curva, minima: x.vendas > 0 ? r2(tams.reduce((a, v) => a + v.minima * v.vendas, 0) / x.vendas) : null, gastoAds: r2(r ? r.gasto : 0), roas: r && r.gasto ? r2(r.vendas / r.gasto) : null, custoAds, sobraComAds: custoAds === null || f.sobraPorVenda === null ? null : r2(f.sobraPorVenda - custoAds), cancelados: pd.cancelado || 0, devolvidos: pd.devolvido || 0, tams };
     });
     const lista = (g, n) => Object.values(g).sort((a, b) => b.vendas - a.vendas).slice(0, n).map((x) => ({ ...x, vendas: r2(x.vendas) }));
-    const sobra = T.faturamento + T.incentivos - T.taxas - T.cupons - T.campanhas - T.imposto - T.embalagem - T.custo;
+    const sobra = T.faturamento + T.incentivos - T.taxas - T.antecipa - T.afiliados - T.cupons - T.campanhas - T.imposto - T.embalagem - T.custo;
     const soma = (l, c) => r2(l.reduce((a, x) => a + (x[c] || 0), 0));
     return {
       de, ate, dias, loja: loja || 'todas',
@@ -454,8 +505,9 @@
       produtos: Object.values(pr).sort((a, b) => b.pecas - a.pecas).map((x) => ({ id: x.id, nome: x.nome, tams: x.tams, pecas: r2(x.pecas), vendas: r2(x.vendas), sobraFinal: x.base > 0 ? r2(x.sobra) : null, margemFinal: pct(x.sobra, x.base), porDia: r2(x.pecas / dias), porQuinzena: r2((x.pecas / dias) * 15), porMes: r2((x.pecas / dias) * 30) })),
       tamanhos: Object.values(ta).sort((a, b) => b.kits - a.kits).map(fecha),
       estados: lista(uf, 28), cidades: lista(ci, 15), semana: sem.map(r2),
-      lojas: Object.keys(infoLoja).map((id) => ({ ...(lo[id] ? fecha(lo[id]) : { vendas: 0, kits: 0, sobraFinal: null, margemFinal: null }), nome: id, ...infoLoja[id], vendido: r2(infoLoja[id].vendido) })).sort((a, b) => b.vendas - a.vendas),
-      diario: Object.values(di).sort((a, b) => a.data.localeCompare(b.data)).map((x) => ({ ...x, vendas: r2(x.vendas) })),
+      lojas: Object.keys(infoLoja).map((id) => ({ ...(lo[id] ? fecha(lo[id]) : { vendas: 0, kits: 0, sobraFinal: null, margemFinal: null }), nome: id, ...infoLoja[id], vendido: r2(infoLoja[id].vendido), tams: Object.values(tamLoja[id] || {}).sort((a, b) => b.kits - a.kits).map(fecha) })).sort((a, b) => b.vendas - a.vendas),
+      diario: Object.values(di).sort((a, b) => a.data.localeCompare(b.data)).map((x) => ({ data: x.data, kits: x.kits, pedidos: x.ids.size, vendas: r2(x.vendas) })),
+      horas: comHora && comHora === T.pedidos ? horas.map(r2) : null, canais: Object.values(canal).map((x) => ({ ...x, vendas: r2(x.vendas) })),
       despesas: Object.fromEntries(Object.entries(cat).map(([k, v]) => [k, r2(v)])),
       semCusto: Object.values(falta).sort((a, b) => b.vendas - a.vendas).slice(0, 60),
       adsSemVenda: soltos.sort((a, b) => b.gasto - a.gasto).slice(0, 60),
@@ -469,35 +521,41 @@
   // ---------- regras de preco para os agentes ----------
   // ROAS que deixa a margem 'alvo' depois do Ads. null = nao ha espaco.
   const roasPara = (preco, sobra, alvo) => { const livre = sobra - (preco * alvo) / 100; return preco > 0 && livre > 0.005 ? Math.ceil((preco / livre) * 10 - 1e-9) / 10 : null; };
-  // Acima do preco minimo, a virada de faixa de taxa pode derrubar a margem de novo.
-  function precosRuins(margem, o, min) {
-    return o.faixas.slice(0, -1).map((f) => f.ate).filter((a) => a > min && simular(a, o).margem < margem).map((a) => {
-      const i = o.faixas.findIndex((f) => f.ate === a) + 1, p = precoPara(margem, { ...o, faixas: o.faixas.slice(i) }), fim = o.faixas[i].ate;
-      return { de: a, ate: r2((p === null ? fim : fim === null ? p : Math.min(p, fim)) - 0.01) };
-    });
-  }
-  // o: { catalogo, r (analisar), regra, custos, skus, taxas, canais, curvas, operacao, isca, data }
-  function tabelaPrecos(o) {
-    const { catalogo = [], r, regra: rg = {}, skus = {}, taxas = {}, canais = {}, curvas = {}, operacao = 0 } = o, custoDe = custosEm(o.custos || []), g = {};
-    const an = (id, nome, loja) => (g[id] ||= { id, nome, loja, vars: {} });
-    for (const c of catalogo) { const a = an(c.loja + ':' + chave(c.nome), c.nome, c.loja); a.vars[c.produtos + '|' + c.pecas + '|' + c.tamanho] = { p: c.produtos, n: +c.pecas, t: c.tamanho, k: c.sku, cadastro: +c.preco }; }
-    for (const x of r.anuncios) { const a = an(x.id, x.nome, x.loja); a.venda = x; for (const v of x.tams) (a.vars[v.p + '|' + v.n + '|' + v.t] ||= { p: v.p, n: v.n, t: v.t, k: '', cadastro: null }).venda = v; }
+  // O mesmo anuncio vale para todas as lojas: o que muda e a taxa de cada marketplace.
+  // Preco 'por' = menor preco que deixa a margem liquida do tamanho depois de TODOS os custos, Ads e afiliado planejados.
+  // Preco 'de' = um so por quantidade de pecas, para o desconto medio dos tamanhos ficar no combinado.
+  // o: { catalogo, r, regra, custos, skus, taxas, canais (loja: canal), lojas [ids], loja, plano, curvas, operacao, isca, data }
+  function planoPrecos(o) {
+    const { catalogo = [], r, regra: rg = {}, skus = {}, taxas = {}, canais = {}, lojas = [], loja, plano = {}, curvas = {}, operacao = 0, isca } = o, custoDe = custosEm(o.custos || []), g = {};
+    const an = (nome) => (g[chave(nome)] ||= { chave: chave(nome), nome, lojas: new Set(), vars: {} });
+    for (const c of catalogo) { const a = an(c.nome); a.lojas.add(c.loja); if (c.produtos && +c.pecas && c.tamanho !== '?') { const v = (a.vars[c.produtos + '|' + c.pecas + '|' + c.tamanho] ||= { p: c.produtos, n: +c.pecas, t: c.tamanho, k: c.sku }); if (c.loja === loja) v.cadastro = +c.preco; } }
+    for (const x of r.anuncios) { const a = an(x.nome); a.lojas.add(x.loja); if (x.loja === loja) a.venda = x; for (const v of x.tams) if (v.p && v.n && v.t !== '?') { const y = (a.vars[v.p + '|' + v.n + '|' + v.t] ||= { p: v.p, n: v.n, t: v.t, k: '' }); if (x.loja === loja) y.venda = v; } }
+    const media = (l, f) => l.reduce((a, x) => a + f(x), 0) / l.length, dm = +(rg.desconto_medio ?? 27);
     return Object.values(g).map((a) => {
-      const curva = a.venda ? a.venda.curva : curvas[a.id] || 'C', faixas = taxas[canais[a.loja]] || [];
-      const vars = Object.values(a.vars).sort((x, y) => x.n - y.n || x.t.localeCompare(y.t)).map((v) => {
-        const custo = custoKit({ p: v.p, n: v.n, t: v.t, k: v.k }, o.data, custoDe, skus) ?? (v.venda ? v.venda.custoKit : null), minima = v.t === o.isca ? 0 : minimaDe(rg, curva, v.t), real = !!(v.venda && v.venda.kits), preco = real ? v.venda.precoMedio : v.cadastro;
-        const b = { p: v.p, n: v.n, t: v.t, sku: v.k, nome: rotulo(v), custo, minima, preco, base: real ? 'vendido' : 'cadastro', kits: real ? v.venda.kits : 0 };
-        if (custo === null || !faixas.length || !(preco > 0)) return { ...b, sobra: null, margem: null, precoMinimo: null, desconto: 0, evitar: [], roasMin: null, roasIdeal: null, status: 'sem custo' };
-        const op = { custo, faixas, imposto: rg.imposto, embalagem: (+rg.embalagem || 0) + operacao }, s = simular(preco, op), taxa = s.taxa;
-        const sobra = real && v.venda.sobraPorVenda !== null ? r2(v.venda.sobraPorVenda - operacao) : s.sobra, margem = r2((sobra / preco) * 100), pmin = precoPara(minima, op);
-        // Preco de cadastro nao mostra a promocao em vigor: sem venda, nao se sugere desconto nem ROAS.
-        const cabe = real && margem >= minima && pmin !== null && pmin < preco, desconto = cabe ? Math.floor((1 - pmin / preco) * 1000) / 10 : 0;
-        return { ...b, taxa, sobra, margem, precoMinimo: pmin, desconto, evitar: pmin === null ? [] : precosRuins(minima, op, pmin).filter((x) => x.de < preco), roasMin: real ? roasPara(preco, sobra, +rg.sobra_min || 0) : null, roasIdeal: real ? roasPara(preco, sobra, +rg.sobra_ideal || 0) : null, status: !real ? 'sem venda' : margem < minima ? 'abaixo' : desconto >= 1 ? 'pode' : 'limite' };
+      const pl = plano[a.chave] || {}, ads = +(pl.ads ?? rg.ads_pct ?? 0), afiliado = +(pl.afiliado ?? rg.afiliado_pct ?? 0), curva = curvas[loja + ':' + a.chave] || (a.venda ? a.venda.curva : 'C'), porN = {};
+      const op = (id, custo) => ({ custo, faixas: taxas[canais[id]] || [], imposto: +rg.imposto || 0, antecipa: canais[id] === 'shopee' ? +rg.antecipa || 0 : 0, destaque: canais[id] === 'shopee' ? +rg.destaque || 0 : 0, ads, afiliado, embalagem: (+rg.embalagem || 0) + operacao });
+      for (const v of Object.values(a.vars)) (porN[v.p + '|' + v.n] ||= []).push(v);
+      const opcoes = Object.values(porN).sort((x, y) => x[0].n - y[0].n).map((l) => {
+        const vs = l.sort((x, y) => x.t.localeCompare(y.t)).map((v) => {
+          const custo = custoKit(v, o.data, custoDe, skus) ?? (v.venda ? v.venda.custoKit : null), margem = v.t === isca ? 0 : minimaDe(rg, curva, v.t), por = {};
+          if (custo !== null) for (const id of lojas) por[id] = (taxas[canais[id]] || []).length ? precoPara(margem, op(id, custo)) : null;
+          return { ...v, custo, margem, por };
+        }), ok = vs.filter((v) => v.por[loja]), cheio = ok.length ? r2(media(ok, (v) => v.por[loja]) / (1 - dm / 100)) : null, grupos = [];
+        for (const v of vs) {
+          const p = v.por[loja] ?? null, id = v.margem + '|' + v.custo; let x = grupos.find((y) => y.id === id);
+          if (!x) { const c = p ? simular(p, op(loja, v.custo)) : null; grupos.push((x = { id, tams: [], isca: v.t === isca, custo: v.custo, margem: v.margem, por: p, porLoja: v.por, desconto: p && cheio > p ? Math.floor((1 - p / cheio) * 1000) / 10 : null, conta: c, sobra: c ? c.sobra : null, cadastro: [], kits: 0, vendas: 0, sobraReal: 0, kitsReal: 0 })); }
+          x.tams.push(v.t); if (v.cadastro) x.cadastro.push(v.cadastro);
+          if (v.venda) { x.kits += v.venda.kits; x.vendas += v.venda.vendas; if (v.venda.sobraPorVenda !== null) { x.sobraReal += v.venda.sobra + v.venda.afiliado; x.kitsReal += v.venda.kits; } }
+        }
+        return { p: l[0].p, n: l[0].n, nome: `${l[0].n} peças: ${l[0].p.split('+').map((q) => (PRODUTOS.find((y) => y.id === q) || { nome: q }).nome.toLowerCase()).join(' + ')}`, cheio, grupos: grupos.map(({ id, sobraReal, kitsReal, cadastro, ...x }) => {
+          // Margem de hoje: preco vendido de verdade menos operacao, Ads e afiliado planejados. Afiliado real sai da conta para nao descontar duas vezes.
+          const hoje = x.kits ? r2(x.vendas / x.kits) : null, antes = kitsReal ? sobraReal / kitsReal - operacao - (hoje * afiliado) / 100 : null, sobraHoje = antes === null ? null : r2(antes - (hoje * ads) / 100), margemHoje = sobraHoje === null ? null : r2((sobraHoje / hoje) * 100);
+          return { ...x, vendas: r2(x.vendas), hoje, sobraHoje, margemHoje, antesDeAds: antes === null ? null : r2(antes), cadastro: cadastro.length ? [Math.min(...cadastro), Math.max(...cadastro)] : null, status: x.por === null ? 'sem custo' : margemHoje === null ? 'sem venda' : margemHoje < x.margem - 0.05 ? 'abaixo' : 'certo' };
+        }) };
       });
-      // Media do anuncio: pelo que vendeu; sem venda, media simples das variacoes pelo preco de cadastro.
-      const vend = vars.filter((v) => v.kits && v.sobra !== null), base = vend.length ? vend : vars.filter((v) => v.sobra !== null), q = (v) => (vend.length ? v.kits : 1), som = (f) => base.reduce((x, v) => x + f(v) * q(v), 0), n = som(() => 1), P0 = som((v) => v.preco), S0 = som((v) => v.sobra);
-      return { id: a.id, nome: a.nome, loja: a.loja, curva, kits: a.venda ? a.venda.kits : 0, vendas: a.venda ? a.venda.vendas : 0, base: vend.length ? 'vendido' : 'cadastro', preco: n ? r2(P0 / n) : null, sobra: n ? r2(S0 / n) : null, margem: P0 > 0 ? r2((S0 / P0) * 100) : null, minima: P0 > 0 ? r2(som((v) => v.minima * v.preco) / P0) : null, roasMin: vend.length ? roasPara(P0 / n, S0 / n, +rg.sobra_min || 0) : null, roasIdeal: vend.length ? roasPara(P0 / n, S0 / n, +rg.sobra_ideal || 0) : null, roas: a.venda ? a.venda.roas : null, podem: vars.filter((v) => v.status === 'pode').length, abaixo: vars.filter((v) => v.status === 'abaixo').length, vars };
-    }).sort((a, b) => b.vendas - a.vendas || a.nome.localeCompare(b.nome));
+      const gs = opcoes.flatMap((x) => x.grupos), v = gs.filter((x) => x.antesDeAds !== null), K = v.reduce((x, y) => x + y.kits, 0), P0 = v.reduce((x, y) => x + y.vendas, 0), S0 = v.reduce((x, y) => x + y.antesDeAds * y.kits, 0), ps = gs.map((x) => x.por).filter(Boolean);
+      return { chave: a.chave, id: loja + ':' + a.chave, nome: a.nome, lojas: [...a.lojas], curva, ads, afiliado, proprio: { ads: pl.ads ?? null, afiliado: pl.afiliado ?? null }, por: ps.length ? [Math.min(...ps), Math.max(...ps)] : null, kits: a.venda ? a.venda.kits : 0, vendas: a.venda ? a.venda.vendas : 0, margemHoje: P0 ? r2((S0 / P0) * 100 - ads) : null, margem: P0 ? r2(v.reduce((x, y) => x + y.margem * y.vendas, 0) / P0) : null, roasMin: K ? roasPara(P0 / K, S0 / K, +rg.sobra_min || 0) : null, roasIdeal: K ? roasPara(P0 / K, S0 / K, +rg.sobra_ideal || 0) : null, roas: a.venda ? a.venda.roas : null, abaixo: gs.filter((x) => x.status === 'abaixo').length, opcoes };
+    }).sort((x, y) => y.vendas - x.vendas || x.nome.localeCompare(y.nome));
   }
 
   // ---------- cadastro de anuncios ----------
@@ -530,6 +588,26 @@
     return Object.values(g).map((k) => ({ ...k, nome: `${k.n} peças: ${k.p.split('+').map((p) => (PRODUTOS.find((y) => y.id === p) || { nome: p }).nome.toLowerCase()).join(' + ')}`, ofertas: Object.values(k.ofertas).map((x) => ({ id: x.id, nome: x.nome, loja: x.loja, kits: x.kits, vendas: r2(x.vendas), margem: x.base > 0 ? r2((x.sobra / x.base) * 100) : null })).sort((a, b) => b.kits - a.kits) })).filter((k) => k.ofertas.length > 1).sort((a, b) => b.ofertas.reduce((s, x) => s + x.vendas, 0) - a.ofertas.reduce((s, x) => s + x.vendas, 0));
   }
 
+  // ---------- comparacoes ----------
+  const menosMes = (x) => { const [a, m, q] = x.split('-').map(Number), p = iso(new Date(a, m - 2, 1, 12)).slice(0, 7), f = fimMes(p); return p + '-' + dois(Math.min(q, +f.slice(8))); };
+  // Cada bloco compara dias iguais. O mes em andamento e comparado com os mesmos dias do mes passado.
+  function comparacoes(diario, u, primeiro) {
+    const m = new Map(diario.map((x) => [x.data, x.vendas])), soma = (a, b) => { let v = 0; for (let x = a; x <= b; x = somaDias(x, 1)) v += m.get(x) || 0; return r2(v); };
+    const bloco = (nome, contra, a, b, c, e) => ({ nome, contra, de: a, ate: b, deAntes: c, ateAntes: e, atual: soma(a, b), antes: soma(c, e), ok: !!primeiro && primeiro <= c });
+    const jan = (n) => [somaDias(u, 1 - n), u, somaDias(u, 1 - 2 * n), somaDias(u, -n)], ini = u.slice(0, 7) + '-01';
+    return [bloco('Último dia', 'dia anterior', ...jan(1)), bloco('7 dias', '7 dias anteriores', ...jan(7)), bloco('Quinzena', 'quinzena anterior', ...jan(15)), bloco('30 dias', '30 dias anteriores', ...jan(30)), bloco('Mês até o dia ' + +u.slice(8), 'mesmos dias do mês passado', ini, u, menosMes(ini), menosMes(u))];
+  }
+  // Relatorio de canais do marketplace, proporcional aos dias. Sem ele, usa o que os pedidos marcam.
+  function porCanal(r, relatorios) {
+    const g = {}, l = relatorios.filter((x) => (r.loja === 'todas' || x.loja === r.loja) && sobrepoe(r.de, r.ate, x.de, x.ate)), poe = (c, v, p, vi) => { const x = (g[c] ||= { canal: c, vendas: 0, pedidos: 0, visitantes: 0 }); x.vendas += v; x.pedidos += p; x.visitantes += vi; };
+    for (const x of l) { const f = sobrepoe(r.de, r.ate, x.de, x.ate) / nDias(x.de, x.ate); poe(x.canal, x.vendas * f, x.pedidos * f, x.visitantes * f); }
+    if (!l.length) for (const x of r.canais) if (x.canal) poe(x.canal, x.vendas, x.pedidos, 0);
+    const T = r.totais, custo = { 'Shopee Ads': T.ads, Afiliados: T.afiliados };
+    const linhas = Object.values(g).map((x) => ({ canal: x.canal, vendas: r2(x.vendas), pedidos: Math.round(x.pedidos), visitantes: Math.round(x.visitantes), parte: T.faturamento ? r2((x.vendas / T.faturamento) * 100) : null, custo: r2(custo[x.canal] || 0), retorno: custo[x.canal] ? r2(x.vendas / custo[x.canal]) : null })).sort((a, b) => b.vendas - a.vendas);
+    const soma = linhas.reduce((a, x) => a + x.vendas, 0);
+    return { fonte: l.length ? 'relatorio' : linhas.length ? 'pedidos' : '', linhas, resto: r2(Math.max(0, T.faturamento - soma)), repetido: soma > T.faturamento * 1.005, parcial: l.some((x) => x.de < r.de || x.ate > r.ate) };
+  }
+
   // ---------- estoque ----------
   // Restante = contagem menos as pecas vendidas depois do dia da contagem, somando todas as lojas.
   function cobertura(estoque, pedidos, r) {
@@ -560,12 +638,12 @@
       const v = Object.fromEntries(VARIAVEIS.map((k) => [k, d[k] || 0]));
       const f = Object.fromEntries(CATEGORIAS.filter((k) => !VARIAVEIS.includes(k)).map((k) => [k, d[k] || 0]));
       const bruta = t.faturamento + t.devolucoes, liquida = t.faturamento + t.incentivos - t.cupons - t.campanhas - t.imposto, bruto = liquida - t.custo;
-      const contrib = bruto - t.taxas - t.embalagem - t.ads - Object.values(v).reduce((a, b) => a + b, 0);
-      return { bruta, dev: t.devolucoes, cupons: t.cupons, campanhas: t.campanhas, incentivos: t.incentivos, imposto: t.imposto, liquida, custo: t.custo, bruto, taxas: t.taxas, emb: t.embalagem, ads: t.ads, v, contrib, f, res: contrib - Object.values(f).reduce((a, b) => a + b, 0) };
+      const contrib = bruto - t.taxas - t.antecipa - t.afiliados - t.embalagem - t.ads - Object.values(v).reduce((a, b) => a + b, 0);
+      return { bruta, dev: t.devolucoes, cupons: t.cupons, campanhas: t.campanhas, incentivos: t.incentivos, imposto: t.imposto, liquida, custo: t.custo, bruto, taxas: t.taxas, antecipa: t.antecipa, afil: t.afiliados, emb: t.embalagem, ads: t.ads, v, contrib, f, res: contrib - Object.values(f).reduce((a, b) => a + b, 0) };
     });
     const L = (nome, pega, tipo = 'menos') => { const vs = c.map((x) => r2(pega(x))); return { nome, tipo, valores: vs, total: r2(vs.reduce((a, b) => a + b, 0)) }; };
-    return [L('Receita bruta', (x) => x.bruta, 'soma'), L('Devoluções', (x) => x.dev), L('Incentivos da plataforma', (x) => x.incentivos, 'mais'), L('Cupons', (x) => x.cupons), L('Campanhas', (x) => x.campanhas), L('Impostos sobre vendas', (x) => x.imposto), L('Receita líquida', (x) => x.liquida, 'total'), L('Custo das peças', (x) => x.custo), L('Lucro bruto', (x) => x.bruto, 'total'), L('Taxas dos marketplaces', (x) => x.taxas), L('Embalagem por pedido', (x) => x.emb), L('Ads', (x) => x.ads),
-      ...VARIAVEIS.map((k) => L(k === 'Embalagem' ? 'Embalagem (compras avulsas)' : k, (x) => x.v[k])), L('Margem de contribuição', (x) => x.contrib, 'total'),
+    return [L('Receita bruta', (x) => x.bruta, 'soma'), L('Devoluções', (x) => x.dev), L('Incentivos da plataforma', (x) => x.incentivos, 'mais'), L('Cupons', (x) => x.cupons), L('Campanhas', (x) => x.campanhas), L('Impostos sobre vendas', (x) => x.imposto), L('Receita líquida', (x) => x.liquida, 'total'), L('Custo das peças', (x) => x.custo), L('Lucro bruto', (x) => x.bruto, 'total'), L('Taxas dos marketplaces', (x) => x.taxas), L('Recebimento antecipado (Acelera)', (x) => x.antecipa), L('Embalagem por pedido', (x) => x.emb), L('Ads', (x) => x.ads),
+      ...VARIAVEIS.map((k) => L(k === 'Embalagem' ? 'Embalagem (compras avulsas)' : k, (x) => x.v[k] + (k === VARIAVEIS[0] ? x.afil : 0))), L('Margem de contribuição', (x) => x.contrib, 'total'),
       ...Object.keys((c[0] || { f: {} }).f).map((k) => L(k, (x) => x.f[k])), L('Resultado', (x) => x.res, 'final')].filter((l) => !['menos', 'mais'].includes(l.tipo) || l.total);
   }
 
@@ -578,7 +656,7 @@
     return { ano: config.ano, alvo, meses, total: r2(total), media: usados ? r2(total / usados) : 0, usados, faltaPorMes: usados < 12 ? r2(Math.max(0, alvo * 12 - total) / (12 - usados)) : 0 };
   }
 
-  const PK = { PRODUTOS, TAMANHOS, MESES, CATEGORIAS, CAMPOS, norm, num, data, chave, r2, iso, dia, somaDias, nDias, fimMes, mesesEntre, lerCabecalho, detectarTipo, lerSku, lerPedidos, lerAds, vigente, custosEm, taxaEstimada, simular, precoPara, despesaNoPeriodo, variacao, analisar, cobertura, estoqueDaVariacao, dre, limparTexto, meta, TIPOS, TRANSFERENCIA, CAT_ENTRADA, CAT_SAIDA, camposFaltando, lerCatalogo, lerEstoque, lerRepasses, lerExtrato, lerOfx, chaveExtrato, classificar, fluxo, despesasDoExtrato, minimaDe, roasPara, tabelaPrecos, alertasCatalogo, testeKits };
+  const PK = { PRODUTOS, TAMANHOS, MESES, CATEGORIAS, CAMPOS, norm, num, data, chave, r2, iso, dia, somaDias, nDias, fimMes, mesesEntre, lerCabecalho, detectarTipo, lerSku, lerPedidos, lerAds, vigente, custosEm, taxaEstimada, simular, precoPara, despesaNoPeriodo, variacao, analisar, cobertura, estoqueDaVariacao, dre, limparTexto, meta, TIPOS, TRANSFERENCIA, CAT_ENTRADA, CAT_SAIDA, camposFaltando, lerCatalogo, lerEstoque, lerRepasses, lerExtrato, lerOfx, chaveExtrato, classificar, fluxo, despesasDoExtrato, minimaDe, roasPara, planoPrecos, comparacoes, porCanal, menosMes, CANAIS_VENDA, nomeCanal, lerAfiliados, lerCanais, codigo, hora, alertasCatalogo, testeKits };
   raiz.PK = PK;
   if (typeof module !== 'undefined' && module.exports) module.exports = PK;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -7,7 +7,7 @@
 <title>Sistema pontokid</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1220);--ink:light-dark(#12183a,#eef0ff);--sub:light-dark(#555c7d,#a9b0d3);--faixa:light-dark(#1d3fe0,#1a2f9c);--sol:#ffd02e;--linha:light-dark(#dfe3f5,#2a3052);--campo:light-dark(#f4f6ff,#191e36);--azul:light-dark(#1d3fe0,#8fa3ff);--ruim:light-dark(#c4261d,#ff8f86);--bom:light-dark(#0b7a45,#5fdc9d)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1220);--ink:light-dark(#12183a,#eef0ff);--sub:light-dark(#555c7d,#a9b0d3);--faixa:light-dark(#1d3fe0,#1a2f9c);--sol:#ffd02e;--linha:light-dark(#dfe3f5,#2a3052);--campo:light-dark(#f4f6ff,#191e36);--azul:light-dark(#1d3fe0,#8fa3ff);--ruim:light-dark(#c4261d,#ff8f86);--bom:light-dark(#0b7a45,#5fdc9d);--antes:light-dark(#8a90ad,#7f87ad)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
@@ -71,6 +71,13 @@ tr.total td{font-weight:800}tr.final td{font-weight:800;border-top:2px solid var
 .porta{max-width:400px;margin:6vh auto;display:grid;gap:14px}
 #aviso{position:fixed;inset:auto 16px 16px;margin:auto;width:fit-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;z-index:9}#aviso:empty{display:none}
 details summary{cursor:pointer;padding:12px 0;font-weight:600}
+.graf{position:relative;margin:14px 0 6px}.graf .area{position:relative;height:220px;margin-left:64px;border-bottom:1px solid var(--linha);touch-action:pan-y}.graf svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.graf path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}.graf .s0{stroke:var(--azul)}.graf .s1{stroke:var(--antes)}
+.graf .grade{position:absolute;inset:auto 0;border-top:1px solid var(--linha)}.graf .grade span{position:absolute;right:calc(100% + 8px);top:-10px;font-size:12px;color:var(--sub);white-space:nowrap}.graf .mira{position:absolute;top:0;bottom:0;border-left:1px solid var(--sub)}.graf .dica{position:absolute;top:0;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.45;white-space:nowrap;pointer-events:none;z-index:2}.graf .eixo{margin-left:64px}
+.ponto{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;box-shadow:0 0 0 2px var(--bg)}.k0{background:var(--azul)}.k1{background:var(--antes)}.leg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--sub)}.leg i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:7px;vertical-align:middle}
+.ritmo{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:24px 28px}.ritmo b{font-size:22px;line-height:1.2}.ritmo .par{display:grid;gap:2px;margin:8px 0 4px}.ritmo .par i{display:block;height:12px;border-radius:0 4px 4px 0;min-width:2px}
+.lojas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:22px}.lojas button{text-align:left;display:grid;gap:2px;padding:14px 16px;border-radius:14px;align-content:start}.lojas b{font-size:22px;line-height:1.2}.lojas button[aria-pressed=true]{background:var(--sol);color:#12183a;border-color:var(--sol)}.lojas button[aria-pressed=true] *{color:inherit}.lojas small{color:var(--sub);font-size:13px}
+.fina{font-size:14px}.fina p:not(.grande){font-size:14px}.fina h2{font-size:20px}.fina h3{font-size:14px;margin:18px 0 6px}.fina table{font-size:13px}.fina th{font-size:12px}.fina th,.fina td{padding:6px 9px}.fina td .leve{font-size:13px;min-height:32px;padding:2px 0;border:0;text-align:left;font-weight:600}.fina label{font-size:13px}.fina .detalhe>*{max-width:none}.fina .detalhe{white-space:normal;padding:6px 14px 18px}.fina .detalhe .form{max-width:620px}
+.etapa{border-top:1px solid var(--linha);padding-top:22px;margin-bottom:28px}
 progress{width:100%;accent-color:var(--azul)}
 @media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.heroi{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:9px 8px}.name{min-width:36vw}.meses div{font-size:11px}}
 </style>
